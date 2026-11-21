@@ -1,0 +1,23 @@
+{
+  "name": "maru-e2e",
+  "version": "1.0.0",
+  "description": "마루 입학 전형 시스템을 대상으로 한 Chromium 기반 E2E 테스트 과제 저장소입니다.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gxinu8/maru-e2e.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/gxinu8/maru-e2e/issues"
+  },
+  "homepage": "https://github.com/gxinu8/maru-e2e#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
+  }
+}

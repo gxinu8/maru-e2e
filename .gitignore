@@ -8,3 +8,7 @@ maruruuu/
 
 # ===== 나중에 설치할 부품 폴더 =====
 node_modules/
+
+# ===== Playwright 실행 결과 (실행할 때마다 새로 생김) =====
+test-results/
+playwright-report/
