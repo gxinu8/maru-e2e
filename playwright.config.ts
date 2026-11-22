@@ -3,6 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   // 테스트 파일이 있는 폴더
   testDir: './tests',
+  globalSetup: './global-setup.ts',
 
   // 처음에는 테스트를 하나씩 순서대로 실행 (안정성 확인 후 늘릴 예정)
   workers: 1,
