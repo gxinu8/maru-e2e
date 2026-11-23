@@ -36,6 +36,7 @@ const login = async (page) => {
 };
 
 test.describe('원서 작성 1단계: 지원자 정보', () => {
+  test.use({ storageState: '.auth/applicant.json' });
   // 브라우저 경고창(alert) 내용을 모아 둔다 (Playwright는 경고창을 자동으로 닫음)
   let alerts: string[];
 
@@ -47,7 +48,6 @@ test.describe('원서 작성 1단계: 지원자 정보', () => {
     });
 
     resetDraft();
-    await login(page);
     await page.goto('/form');
     await expect(page.getByText('증명사진', { exact: true })).toBeVisible();
   });
