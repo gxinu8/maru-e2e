@@ -13,7 +13,7 @@ export default defineConfig({
   retries: 0,
 
   // 결과 보고: 터미널 목록 + HTML 보고서
-  reporter: [['list'], ['html', { open: 'never' }]],
+  reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'reports/results.json' }]],
 
   use: {
     // 지원자 화면 주소. page.goto('/')는 이 주소의 첫 화면

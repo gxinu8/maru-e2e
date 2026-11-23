@@ -12,3 +12,4 @@ node_modules/
 # ===== Playwright 실행 결과 (실행할 때마다 새로 생김) =====
 test-results/
 playwright-report/
+reports/

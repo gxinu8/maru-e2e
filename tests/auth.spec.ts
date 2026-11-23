@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 // 테스트 계정 (문제 기록 문서의 "테스트 계정" 참고)
 const APPLICANT = { phone: '01000000002', password: 'Test1234!', name: '테스트지원자' };

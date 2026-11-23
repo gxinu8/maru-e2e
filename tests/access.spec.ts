@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 const ADMIN_URL = 'http://localhost:3001';
 const APPLICANT = { phone: '01000000002', password: 'Test1234!' };

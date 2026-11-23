@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test('지원자 메인 화면에 2027학년도 모집 안내가 보인다', async ({ page }) => {
   // 1. 지원자 메인 화면 열기

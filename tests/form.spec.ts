@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 import { execSync } from 'node:child_process';
 
 const APPLICANT = { phone: '01000000002', password: 'Test1234!' };
