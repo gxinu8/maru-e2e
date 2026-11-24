@@ -336,3 +336,99 @@ test.describe('원서 작성 4단계: 전형 선택', () => {
     await expect(page.getByRole('radio', { name: '일반 전형' })).toHaveCount(1, { timeout: 2000 });
   });
 });
+
+// ───────────── 5단계: 성적 입력 (고입 검정) ─────────────
+
+// 1~4단계(전형: 일반 전형)를 채우고 5단계 교과성적까지 간다
+const goToStep5 = async (page) => {
+  await goToStep4(page);
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await expect(page.getByText('교과 성적', { exact: true })).toBeVisible();
+};
+
+const GED_SUBJECTS = ['국어', '수학', '사회', '과학', '영어'];
+
+test.describe('원서 작성 5단계: 성적 입력 (고입 검정)', () => {
+  test.use({ storageState: '.auth/applicant.json' });
+  let alerts: string[];
+
+  test.beforeEach(async ({ page }) => {
+    alerts = [];
+    page.on('dialog', async (dialog) => {
+      alerts.push(dialog.message());
+      await dialog.dismiss();
+    });
+    await goToStep5(page);
+  });
+
+  test('검정고시 5과목 이름과 점수 칸이 보인다', async ({ page }) => {
+    for (const subject of GED_SUBJECTS) {
+      await expect(page.getByText(subject, { exact: true })).toBeVisible();
+    }
+    await expect(page.locator('input[name="score"]')).toHaveCount(5);
+  });
+
+  test('점수를 입력하지 않고 다음을 누르면 경고가 뜨고 넘어가지 않는다', async ({ page }) => {
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+
+    await expect.poll(() => alerts).toContain('모든 과목의 점수를 입력해주세요.');
+    await expect(page.getByText('교과 성적', { exact: true })).toBeVisible();
+  });
+
+  test('100점을 넘는 점수는 입력되지 않는다', async ({ page }) => {
+    const korean = page.locator('input[name="score"]').first();
+
+    await korean.fill('150');
+    await expect(korean).toHaveValue('0');
+
+    await korean.fill('100');
+    await expect(korean).toHaveValue('100');
+  });
+
+  test('선택과목은 하나만 추가할 수 있고, 과목명을 고르지 않으면 넘어가지 않는다', async ({ page }) => {
+    await page.getByRole('button', { name: '과목추가' }).click();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await expect.poll(() => alerts).toContain('추가한 선택과목의 과목명을 선택해주세요.');
+
+    await page.getByRole('button', { name: '과목추가' }).click();
+    await expect.poll(() => alerts).toContain('선택과목은 하나만 추가할 수 있습니다.');
+
+    await expect(page.getByText('교과 성적', { exact: true })).toBeVisible();
+  });
+
+  test('점수를 모두 입력하면 임시 저장되고 봉사시간, 가산점을 거쳐 6단계로 넘어간다', async ({ page }) => {
+    const scores = [90, 85, 80, 95, 88];
+    const inputs = page.locator('input[name="score"]');
+    for (let i = 0; i < scores.length; i++) {
+      await inputs.nth(i).fill(String(scores[i]));
+    }
+
+    const draft = page.waitForResponse(
+      (res) => res.url().includes('/api/form/draft') && res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    const response = await draft;
+    expect(response.status()).toBe(201);
+
+    // 서버로 보낸 과목별 점수 확인
+    const sent = response.request().postDataJSON();
+    expect(sent.grade.subjectList).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ subjectName: '국어', score: 90 }),
+        expect.objectContaining({ subjectName: '영어', score: 88 }),
+      ]),
+    );
+
+    // 고입 검정은 출결상황을 건너뛰고 봉사시간으로
+    await expect(page.getByText('아래 기간에 참여한 봉사시간을 기재해주세요')).toBeVisible();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+
+    // 가산점
+    await expect(page.getByText('멘토·멘티 프로그램 가산점은')).toBeVisible();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+
+    // 6단계 자기소개서
+    await expect(page.getByText('자기소개서와 학업계획서는 자동저장됩니다')).toBeVisible();
+    expect(alerts).toEqual([]);
+  });
+});
