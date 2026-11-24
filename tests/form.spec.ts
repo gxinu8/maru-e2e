@@ -118,8 +118,7 @@ test.describe('원서 작성 2단계: 보호자 정보', () => {
     // 1단계를 통과해서 2단계로 간다
     resetDraft();
     await page.goto('/form');
-    const photo = await makePhoto(page, 300, 400);
-    await page.locator('input[type="file"]').setInputFiles(photo);
+    await uploadPhoto(page); // 업로드 완료까지 기다림 (F-17)
     await page.getByPlaceholder('예) 20061103').fill('20110315');
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await expect(page.getByPlaceholder('예) 부, 모')).toBeVisible();
@@ -179,3 +178,99 @@ test.describe('원서 작성 2단계: 보호자 정보', () => {
     await expect(page.getByText('졸업 구분')).toBeVisible(); // 3단계 화면
   });
 });
+
+// ───────────── 3단계: 출신학교 및 학력 (고입 검정) ─────────────
+
+// 1·2단계를 바르게 채우고 3단계까지 간다 (여러 테스트에서 함께 쓰는 도우미)
+const goToStep3 = async (page) => {
+  await page.route(/(daumcdn|kakaocdn)\.net/, (route) =>
+    route.fulfill({ contentType: 'application/javascript', body: FAKE_POSTCODE_SCRIPT }),
+  );
+  resetDraft();
+  await page.goto('/form');
+
+  // 1단계: 지원자 정보
+  await uploadPhoto(page); // 업로드 완료까지 기다림 (F-17)
+  await page.getByPlaceholder('예) 20061103').fill('20110315');
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await expect(page.getByPlaceholder('예) 부, 모')).toBeVisible();
+
+  // 2단계: 보호자 정보
+  await page.getByPlaceholder('예) 홍길동').fill('테스트보호자');
+  await page.getByPlaceholder('- 없이 입력해주세요.').fill('01000000003');
+  await page.getByPlaceholder('예) 부, 모').fill('모');
+  await page.getByRole('button', { name: '검색', exact: true }).click();
+  await page.getByRole('button', { name: '테스트 주소 선택' }).click();
+  await page.getByPlaceholder('상세 주소를 입력해주세요.').fill('101동 202호');
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await expect(page.getByText('졸업 구분')).toBeVisible();
+};
+
+test.describe('원서 작성 3단계: 출신학교 및 학력 (고입 검정)', () => {
+  test.use({ storageState: '.auth/applicant.json' });
+
+  test.beforeEach(async ({ page }) => {
+    await goToStep3(page);
+  });
+
+  test('고입 검정을 고르면 학교 칸이 사라지고 합격연도 칸만 남는다', async ({ page }) => {
+    const schoolSearch = page.getByPlaceholder('검색 버튼을 눌러 학교를 검색하세요.');
+    await expect(schoolSearch).toBeVisible(); // 처음(졸업 예정)에는 학교 칸이 있음
+
+    await page.getByRole('radio', { name: '고입 검정' }).check();
+
+    await expect(schoolSearch).not.toBeVisible();
+    await expect(page.getByPlaceholder('학교의 교무실 연락처를 입력해주세요.')).not.toBeVisible();
+    await expect(page.getByText('합격연도', { exact: true })).toBeVisible();
+  });
+
+  test('합격연도에는 숫자가 아닌 글자를 입력할 수 없다', async ({ page }) => {
+    await page.getByRole('radio', { name: '고입 검정' }).check();
+    const year = page.getByPlaceholder('예) 2024');
+
+    await year.fill('20a6');
+    await expect(year).toHaveValue('');
+
+    await year.fill('2026');
+    await expect(year).toHaveValue('2026');
+  });
+
+  test('합격연도를 비우고 다음을 누르면 오류 문구가 보인다', async ({ page }) => {
+    await page.getByRole('radio', { name: '고입 검정' }).check();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+
+    await expect(page.getByText('합격 연도를 입력해주세요.')).toBeVisible();
+    await expect(page.getByText('졸업 구분')).toBeVisible(); // 3단계에 머묾
+  });
+
+  test('합격연도를 입력하면 임시 저장되고 4단계로 넘어간다', async ({ page }) => {
+    await page.getByRole('radio', { name: '고입 검정' }).check();
+    await page.getByPlaceholder('예) 2024').fill('2026');
+
+    const draft = page.waitForResponse(
+      (res) => res.url().includes('/api/form/draft') && res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    const response = await draft;
+    expect(response.status()).toBe(201);
+
+    const sent = response.request().postDataJSON();
+    expect(sent.education).toMatchObject({
+      graduationType: 'QUALIFICATION_EXAMINATION',
+      graduationYear: '2026',
+    });
+
+    await expect(page.getByText('특별 전형', { exact: true })).toBeVisible(); // 4단계 화면
+  });
+});
+
+// 사진을 올리고, 저장소(LocalStack)에 업로드가 끝날 때(PUT 200)까지 기다린다.
+// 기다리지 않고 바로 '다음'을 누르면 1단계에 머무는 문제가 있음 (F-17)
+const uploadPhoto = async (page) => {
+  const photo = await makePhoto(page, 300, 400);
+  const upload = page.waitForResponse(
+    (res) => res.url().includes(':4566/') && res.request().method() === 'PUT',
+  );
+  await page.locator('input[type="file"]').setInputFiles(photo);
+  expect((await upload).status()).toBe(200);
+};
