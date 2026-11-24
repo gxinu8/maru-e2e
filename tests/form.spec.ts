@@ -574,3 +574,68 @@ test.describe('원서 제출 (제출 전용 계정)', () => {
     await expect(page.getByText('증명사진', { exact: true })).not.toBeVisible();
   });
 });
+
+// ───────────── 관리자: 제출된 원서 확인 ─────────────
+
+const ADMIN_URL = 'http://localhost:3001';
+
+// 제출 전용 계정으로 원서를 처음부터 써서 제출한다 (관리자 테스트가 혼자서도 돌아가도록)
+// 관리자와 다른 브라우저 창(context)을 따로 열어서 진행한다
+const submitAsSubmitter = async (browser) => {
+  resetSubmission();
+  const context = await browser.newContext({
+    storageState: '.auth/submitter.json',
+    baseURL: 'http://localhost:3000',
+  });
+  const page = await context.newPage();
+
+  await goToStep6(page);
+  await fillIntroduction(page);
+  await page.getByRole('button', { name: '작성 완료' }).click();
+  await page.getByRole('button', { name: '제출', exact: true }).click();
+  await page.getByPlaceholder('입력 칸을 채워주세요').fill('확인했습니다');
+  await page.getByRole('button', { name: '제출', exact: true }).last().click();
+  await expect(page.getByText('원서 최종 제출', { exact: true })).toBeVisible();
+
+  await context.close();
+};
+
+test.describe('관리자: 제출된 원서 확인', () => {
+  test.use({ storageState: '.auth/admin.json' });
+
+  test.beforeEach(async ({ browser }) => {
+    await submitAsSubmitter(browser);
+  });
+
+  test('지원자가 제출한 원서가 관리자 목록과 상세 화면에 올바르게 보인다', async ({ page }) => {
+    const formId = psql(`SELECT form_id FROM tbl_form WHERE user_id = ${SUBMITTER.userId}`);
+
+    // 목록: 이름은 가려져 있고, 마우스를 올리면 전체 이름이 보인다
+    await page.goto(`${ADMIN_URL}/form`);
+    const row = page.getByRole('button').filter({ hasText: '1001' }); // 마우스를 올리면 이름이 바뀌므로, 바뀌지 않는 수험번호로 줄을 찾는다
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('제******자'); // 이름은 가려져 있음
+    await expect(row).toContainText('검정고시');
+    await expect(row).toContainText('초안 제출');
+    await expect(row).toContainText('미도착');
+
+    await row.hover();
+    await expect(row).toContainText('제출테스트지원자');
+
+    // 상세: DB의 원서 번호와 같은 주소로 이동
+    await row.click();
+    await expect(page).toHaveURL(new RegExp(`/form/${formId}$`));
+    await expect(page.getByText('제출테스트지원자').first()).toBeVisible();
+
+    // 초안 제출 상태에서는 최종 접수 상태를 바꿀 수 없다
+    await expect(page.getByRole('button', { name: '최종 접수 상태 변경' })).toBeDisabled();
+
+    // 탭을 바꿔 가며 지원자가 쓴 내용이 그대로 보이는지 확인
+    await page.getByRole('button', { name: '보호자 정보' }).click();
+    await expect(page.getByText('테스트보호자')).toBeVisible();
+    await expect(page.getByText('101동 202호')).toBeVisible();
+
+    await page.getByRole('button', { name: '자기소개서', exact: true }).click();
+    await expect(page.getByText(COVER_LETTER)).toBeVisible();
+  });
+});
