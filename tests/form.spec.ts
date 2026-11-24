@@ -274,3 +274,65 @@ const uploadPhoto = async (page) => {
   await page.locator('input[type="file"]').setInputFiles(photo);
   expect((await upload).status()).toBe(200);
 };
+
+// ───────────── 4단계: 전형 선택 ─────────────
+
+// 1~3단계(고입 검정, 합격연도 2026)를 채우고 4단계까지 간다
+const goToStep4 = async (page) => {
+  await goToStep3(page);
+  await page.getByRole('radio', { name: '고입 검정' }).check();
+  await page.getByPlaceholder('예) 2024').fill('2026');
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await expect(page.getByText('특별 전형', { exact: true })).toBeVisible();
+};
+
+// 전형 선택지는 이름표가 연결돼 있지 않아서(F-13) 숨은 영어 값(value)으로 찾는다
+const typeRadio = (page, value) => page.locator(`input[name="type"][value="${value}"]`);
+
+test.describe('원서 작성 4단계: 전형 선택', () => {
+  test.use({ storageState: '.auth/applicant.json' });
+  let alerts: string[];
+
+  test.beforeEach(async ({ page }) => {
+    alerts = [];
+    page.on('dialog', async (dialog) => {
+      alerts.push(dialog.message());
+      await dialog.dismiss();
+    });
+    await goToStep4(page);
+  });
+
+  test('처음에는 일반 전형이 선택되어 있다', async ({ page }) => {
+    await expect(typeRadio(page, 'REGULAR')).toBeChecked();
+  });
+
+  test('검정고시 합격자가 마이스터 인재전형을 고르면 경고가 뜨고 선택되지 않는다', async ({ page }) => {
+    await typeRadio(page, 'MEISTER_TALENT').click();
+
+    await expect
+      .poll(() => alerts)
+      .toContain('서류상으로 검정고시 합격자는 마이스터 인재전형 지원이 불가능해요.');
+    await expect(typeRadio(page, 'MEISTER_TALENT')).not.toBeChecked();
+    await expect(typeRadio(page, 'REGULAR')).toBeChecked();
+  });
+
+  test('특별 전형을 고르고 다음을 누르면 임시 저장되고 5단계로 넘어간다', async ({ page }) => {
+    await typeRadio(page, 'NATIONAL_BASIC_LIVING').check();
+    await expect(typeRadio(page, 'REGULAR')).not.toBeChecked();
+
+    const draft = page.waitForResponse(
+      (res) => res.url().includes('/api/form/draft') && res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    const response = await draft;
+    expect(response.status()).toBe(201);
+    expect(response.request().postDataJSON().type).toBe('NATIONAL_BASIC_LIVING');
+
+    await expect(page.getByText('교과성적이 없는 학기나 학년의 경우')).toBeVisible(); // 5단계 화면
+  });
+
+  test('전형 선택지에 화면에 보이는 이름이 연결되어 있다', async ({ page }) => {
+    test.fail(true, 'F-13: 전형 라디오 버튼에 이름표(label)가 없어 화면 읽기 프로그램이 이름을 읽지 못함');
+    await expect(page.getByRole('radio', { name: '일반 전형' })).toHaveCount(1, { timeout: 2000 });
+  });
+});
