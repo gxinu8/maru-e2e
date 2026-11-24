@@ -88,3 +88,94 @@ test.describe('원서 작성 1단계: 지원자 정보', () => {
     expect(alerts).toEqual([]);
   });
 });
+
+// ───────────── 2단계: 보호자 정보 ─────────────
+
+// 가짜 주소 검색창: 진짜 카카오(다음) 우편번호 서비스 대신 사용한다.
+// 버튼을 누르면 정해 둔 주소를 돌려준다. (외부 서비스 연결 없음, F-09 영향 없음)
+const FAKE_POSTCODE_SCRIPT = `
+  window.daum = window.daum || {};
+  window.daum.Postcode = function (options) {
+    this.embed = function (element) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '테스트 주소 선택';
+      button.onclick = () => options.oncomplete({ address: '부산광역시 강서구 가락대로 1393', zonecode: '12345' });
+      element.appendChild(button);
+    };
+  };
+`;
+
+test.describe('원서 작성 2단계: 보호자 정보', () => {
+  test.use({ storageState: '.auth/applicant.json' });
+
+  test.beforeEach(async ({ page }) => {
+    // 카카오(다음) 주소 검색 파일 요청을 가로채서 가짜 검색창으로 바꾼다
+    await page.route(/(daumcdn|kakaocdn)\.net/, (route) =>
+      route.fulfill({ contentType: 'application/javascript', body: FAKE_POSTCODE_SCRIPT }),
+    );
+
+    // 1단계를 통과해서 2단계로 간다
+    resetDraft();
+    await page.goto('/form');
+    const photo = await makePhoto(page, 300, 400);
+    await page.locator('input[type="file"]').setInputFiles(photo);
+    await page.getByPlaceholder('예) 20061103').fill('20110315');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await expect(page.getByPlaceholder('예) 부, 모')).toBeVisible();
+  });
+
+  test('아무것도 입력하지 않고 다음을 누르면 칸마다 오류 문구가 보인다', async ({ page }) => {
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+
+    await expect(page.getByText('이름을 입력해 주세요.')).toBeVisible();
+    await expect(page.getByText('전화번호를 입력해주세요.')).toBeVisible();
+    await expect(page.getByText('올바른 값을 입력해주세요')).toBeVisible();
+    await expect(page.getByText('주소를 입력해주세요.')).toBeVisible();
+    await expect(page.getByText('알맞은 상세 주소를 입력해 주세요.')).toBeVisible();
+    await expect(page.getByPlaceholder('예) 부, 모')).toBeVisible(); // 2단계에 머묾
+  });
+
+  test('보호자 전화번호가 11자리가 아니면 오류 문구가 보인다', async ({ page }) => {
+    await page.getByPlaceholder('- 없이 입력해주세요.').fill('0101234567');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+
+    await expect(page.getByText('전화번호는 11자리를 입력해주세요.')).toBeVisible();
+  });
+
+  test('모두 바르게 입력하면 임시 저장되고 3단계로 넘어간다', async ({ page }) => {
+    await page.getByPlaceholder('예) 홍길동').fill('테스트보호자');
+    await page.getByPlaceholder('- 없이 입력해주세요.').fill('01000000003');
+    await page.getByPlaceholder('예) 부, 모').fill('모');
+
+    // 주소는 직접 입력할 수 없고, 검색으로만 채워진다
+    const address = page.getByPlaceholder('예) 부산광역시 강서구 가락대로 1393 봉림동 15');
+    await expect(address).toHaveAttribute('readonly');
+    await page.getByRole('button', { name: '검색', exact: true }).click();
+    await page.getByRole('button', { name: '테스트 주소 선택' }).click();
+    await expect(address).toHaveValue('부산광역시 강서구 가락대로 1393');
+    await expect(page.getByPlaceholder('주소를 선택하면 자동으로 입력됩니다.')).toHaveValue('12345');
+
+    await page.getByPlaceholder('상세 주소를 입력해주세요.').fill('101동 202호');
+
+    const draft = page.waitForResponse(
+      (res) => res.url().includes('/api/form/draft') && res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    const response = await draft;
+    expect(response.status()).toBe(201);
+
+    // 서버로 보낸 데이터에 입력한 보호자 정보가 담겨 있는지 확인
+    const sent = response.request().postDataJSON();
+    expect(sent.parent).toMatchObject({
+      name: '테스트보호자',
+      phoneNumber: '01000000003',
+      relation: '모',
+      address: '부산광역시 강서구 가락대로 1393',
+      zoneCode: '12345',
+      detailAddress: '101동 202호',
+    });
+
+    await expect(page.getByText('졸업 구분')).toBeVisible(); // 3단계 화면
+  });
+});
