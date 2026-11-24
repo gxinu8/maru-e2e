@@ -432,3 +432,145 @@ test.describe('원서 작성 5단계: 성적 입력 (고입 검정)', () => {
     expect(alerts).toEqual([]);
   });
 });
+
+// ───────────── 6단계: 자기소개서 ─────────────
+
+// 1~5단계를 채우고 6단계 자기소개서까지 간다
+const goToStep6 = async (page) => {
+  await goToStep5(page);
+  const scores = [90, 85, 80, 95, 88];
+  const inputs = page.locator('input[name="score"]');
+  for (let i = 0; i < scores.length; i++) {
+    await inputs.nth(i).fill(String(scores[i]));
+  }
+  await page.getByRole('button', { name: '다음', exact: true }).click(); // 교과성적 → 봉사시간
+  await expect(page.getByText('아래 기간에 참여한 봉사시간을 기재해주세요')).toBeVisible();
+  await page.getByRole('button', { name: '다음', exact: true }).click(); // 봉사시간 → 가산점
+  await expect(page.getByText('멘토·멘티 프로그램 가산점은')).toBeVisible();
+  await page.getByRole('button', { name: '다음', exact: true }).click(); // 가산점 → 자기소개서
+  await expect(page.getByText('자기소개서와 학업계획서는 자동저장됩니다')).toBeVisible();
+};
+
+const COVER_LETTER = '저는 소프트웨어 개발에 관심이 많은 학생입니다.';
+const STUDY_PLAN = '입학 후 웹 개발과 테스트 자동화를 깊이 공부하겠습니다.';
+
+const fillIntroduction = async (page) => {
+  await page.getByPlaceholder('자유롭게 자신의 특성').fill(COVER_LETTER);
+  await page.getByPlaceholder('우리학교를 선택하게 된').fill(STUDY_PLAN);
+};
+
+test.describe('원서 작성 6단계: 자기소개서', () => {
+  test.use({ storageState: '.auth/applicant.json' });
+
+  test.beforeEach(async ({ page }) => {
+    await goToStep6(page);
+  });
+
+  test('비워 두고 작성 완료를 누르면 두 칸 모두 오류 문구가 보인다', async ({ page }) => {
+    await page.getByRole('button', { name: '작성 완료' }).click();
+
+    await expect(page.getByText('자기소개서를 입력해주세요.')).toBeVisible();
+    await expect(page.getByText('학업계획서를 입력해주세요.')).toBeVisible();
+  });
+
+  test('1000자를 넘게 입력하면 1000자까지만 들어간다', async ({ page }) => {
+    const coverLetter = page.getByPlaceholder('자유롭게 자신의 특성');
+    await coverLetter.fill('가'.repeat(1001));
+
+    await expect(coverLetter).toHaveValue('가'.repeat(1000));
+    await expect(page.getByText('0/1000', { exact: true })).toBeVisible(); // 남은 글자 수
+  });
+
+  test('두 칸을 채우고 작성 완료를 누르면 제출 확인 화면이 나오고, 되돌아갈 수 있다', async ({ page }) => {
+    await fillIntroduction(page);
+
+    const draft = page.waitForResponse(
+      (res) => res.url().includes('/api/form/draft') && res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: '작성 완료' }).click();
+    const response = await draft;
+    expect(response.status()).toBe(201);
+    expect(response.request().postDataJSON().document).toMatchObject({
+      coverLetter: COVER_LETTER,
+      statementOfPurpose: STUDY_PLAN,
+    });
+
+    await expect(page.getByText('원서 초안 작성 완료', { exact: true })).toBeVisible();
+    await expect(page.getByText('제출하시겠습니까?')).toBeVisible();
+
+    // 제출하지 않고 되돌아가기 → 1단계
+    await page.getByRole('button', { name: '원서 작성으로 되돌아가기' }).click();
+    await expect(page.getByText('증명사진', { exact: true })).toBeVisible();
+  });
+});
+
+// ───────────── 원서 제출 (제출 전용 계정) ─────────────
+
+// 제출 전용 계정: 01000000004, 로컬 DB 회원 번호(user_id) 3
+// 지원자 원서는 계정당 1개만 낼 수 있어서, 매번 이 계정의 원서를 지우고 시작한다
+const SUBMITTER = { phone: '01000000004', userId: 3 };
+const SUBMITTER_FORMS = `SELECT form_id FROM tbl_form WHERE user_id = ${SUBMITTER.userId}`;
+
+const psql = (sql) =>
+  execSync(`docker exec maru.local.db psql -U bamdoliro -d maru -v ON_ERROR_STOP=1 -t -A -c "${sql}"`)
+    .toString()
+    .trim();
+
+// 로컬 DB에서 제출 전용 계정의 원서만 지우고, 임시 저장(Redis)도 지운다
+const resetSubmission = () => {
+  psql(`
+    DELETE FROM tbl_updated_field WHERE log_id IN (SELECT id FROM tbl_form_update_log WHERE form_id IN (${SUBMITTER_FORMS}));
+    DELETE FROM tbl_form_update_log WHERE form_id IN (${SUBMITTER_FORMS});
+    DELETE FROM tbl_admin_lookup_form_log WHERE form_id IN (${SUBMITTER_FORMS});
+    DELETE FROM tbl_admin_form_status_change_log WHERE form_id IN (${SUBMITTER_FORMS});
+    DELETE FROM tbl_form_submit_log WHERE form_id IN (${SUBMITTER_FORMS});
+    DELETE FROM tbl_subject WHERE form_id IN (${SUBMITTER_FORMS});
+    DELETE FROM tbl_certificate WHERE form_id IN (${SUBMITTER_FORMS});
+    DELETE FROM tbl_form WHERE user_id = ${SUBMITTER.userId};
+  `);
+  execSync(
+    `docker exec maru.local.redis redis-cli -a bamdoliro --no-auth-warning DEL formDraft:${SUBMITTER.phone}`,
+  );
+};
+
+test.describe('원서 제출 (제출 전용 계정)', () => {
+  test.use({ storageState: '.auth/submitter.json' });
+
+  test.beforeEach(() => {
+    resetSubmission();
+  });
+
+  test('확인 문구를 입력해야 제출되고, 제출 후에는 DB에 저장되며 새로고침해도 제출 완료 화면이 유지된다', async ({ page }) => {
+    await goToStep6(page);
+    await fillIntroduction(page);
+    await page.getByRole('button', { name: '작성 완료' }).click();
+    await expect(page.getByText('제출하시겠습니까?')).toBeVisible();
+
+    // 확인 창 열기
+    await page.getByRole('button', { name: '제출', exact: true }).click();
+    const confirmInput = page.getByPlaceholder('입력 칸을 채워주세요');
+    await expect(confirmInput).toBeVisible();
+    // 확인 창이 열리면 '제출' 버튼이 2개(뒤 화면, 확인 창)가 되므로, 나중에 그려진 확인 창의 버튼을 고른다
+    const confirmButton = page.getByRole('button', { name: '제출', exact: true }).last();
+
+    // 정확한 문구가 아니면 제출 버튼이 꺼져 있다
+    await confirmInput.fill('확인');
+    await expect(confirmButton).toBeDisabled();
+
+    // '확인했습니다'를 입력하면 제출할 수 있다
+    await confirmInput.fill('확인했습니다');
+    const submit = page.waitForResponse(
+      (res) => res.url().endsWith('/api/forms') && res.request().method() === 'POST',
+    );
+    await confirmButton.click();
+    expect((await submit).ok()).toBe(true);
+
+    await expect(page.getByText('원서 최종 제출', { exact: true })).toBeVisible();
+    expect(psql(`SELECT status FROM tbl_form WHERE user_id = ${SUBMITTER.userId}`)).toBe('SUBMITTED');
+
+    // 새로고침해도 제출 완료 화면이 유지되고, 1단계로 돌아가지 않는다
+    await page.reload();
+    await expect(page.getByText('원서 최종 제출', { exact: true })).toBeVisible();
+    await expect(page.getByText('증명사진', { exact: true })).not.toBeVisible();
+  });
+});
