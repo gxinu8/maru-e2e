@@ -1,0 +1,28 @@
+=== tests/access.spec.ts 혼자 실행 ===
+Running 8 tests using 1 worker
+········
+  8 passed (16.7s)
+=== tests/auth.spec.ts 혼자 실행 ===
+······[F-20] 로그인 요청 횟수: 2
+·
+  7 passed (15.0s)
+=== tests/form.spec.ts 혼자 실행 ===
+Running 30 tests using 1 worker
+······························
+  30 passed (1.1m)
+=== tests/keyboard.spec.ts 혼자 실행 ===
+·[F-21] 포커스된 로그인 버튼: outline=none, box-shadow=none
+·
+  5 passed (8.5s)
+=== tests/mobile.spec.ts 혼자 실행 ===
+Running 6 tests using 1 worker
+······
+  6 passed (10.7s)
+=== tests/responsive.spec.ts 혼자 실행 ===
+    box-sizing: "
+·
+  5 passed (7.7s)
+=== tests/smoke.spec.ts 혼자 실행 ===
+Running 4 tests using 1 worker
+····
+  4 passed (6.5s)
