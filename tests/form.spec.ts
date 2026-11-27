@@ -639,3 +639,85 @@ test.describe('관리자: 제출된 원서 확인', () => {
     await expect(page.getByText(COVER_LETTER)).toBeVisible();
   });
 });
+
+// ───────────── 예외 상황: 서버 실패, 새로고침, 뒤로가기 ─────────────
+
+const waitForDraftSave = (page) =>
+  page.waitForResponse(
+    (res) => res.url().includes('/api/form/draft') && res.request().method() === 'POST',
+  );
+
+test.describe('예외: 임시 저장 서버 실패', () => {
+  test.use({ storageState: '.auth/applicant.json' });
+
+  test('임시 저장이 서버 오류(500)로 실패하면 사용자에게 알림이 보인다', async ({ page }) => {
+    test.fail(true, 'F-19: 임시 저장이 500으로 실패해도 알림 없이 다음 단계로 넘어감');
+
+    resetDraft();
+    await page.goto('/form');
+    await uploadPhoto(page);
+    await page.getByPlaceholder('예) 20061103').fill('20110315');
+
+    // 임시 저장 요청(POST)만 일부러 500으로 실패시킨다. 불러오기(GET)는 그대로 둔다
+    await page.route('**/api/form/draft', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ code: 'TEST_FAILURE', message: '테스트로 만든 서버 오류' }),
+          })
+        : route.continue(),
+    );
+    const failedSave = waitForDraftSave(page);
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    expect((await failedSave).status()).toBe(500);
+
+    // 증거: 실패 직후 화면을 저장한다 (다음 단계로 넘어갔는지, 알림이 있는지)
+    await page.screenshot({ path: 'evidence/F-19/draft-save-500.png', fullPage: true });
+
+    // 기대: 저장 실패 알림이 보인다
+    await expect(
+      page.getByText('테스트로 만든 서버 오류').or(page.getByText('서버에 알 수 없는 오류가 발생했습니다.')),
+    ).toBeVisible({ timeout: 4000 });
+  });
+});
+
+test.describe('예외: 작성 중 새로고침과 뒤로가기', () => {
+  test.use({ storageState: '.auth/applicant.json' });
+
+  // 1단계를 마치고, 임시 저장이 끝날 때(201)까지 기다린다
+  const finishStep1AndWaitSave = async (page) => {
+    resetDraft();
+    await page.goto('/form');
+    await uploadPhoto(page);
+    await page.getByPlaceholder('예) 20061103').fill('20110315');
+    const saved = waitForDraftSave(page);
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    expect((await saved).status()).toBe(201);
+    await expect(page.getByPlaceholder('예) 부, 모')).toBeVisible();
+  };
+
+  test('2단계에서 새로고침하면 1단계로 돌아가지만, 저장된 생년월일은 남아 있다', async ({ page }) => {
+    await finishStep1AndWaitSave(page);
+
+    await page.reload();
+
+    await expect(page.getByText('증명사진', { exact: true })).toBeVisible(); // 1단계로 돌아감
+    await expect(page.getByPlaceholder('예) 20061103')).toHaveValue(/2011-?03-?15/);
+  });
+
+  test('뒤로가기를 누르면 메인으로 나가고, 앞으로가기로 돌아오면 저장된 내용이 남아 있다', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByText('2027학년도 신입생 모집')).toBeVisible();
+    await finishStep1AndWaitSave(page); // 기록: 메인 → 원서 작성
+
+    await page.goBack();
+    await expect(page).toHaveURL(/localhost:3000\/$/);
+    await expect(page.getByText('2027학년도 신입생 모집')).toBeVisible();
+
+    await page.goForward();
+    await expect(page).toHaveURL(/\/form$/);
+    await expect(page.getByText('증명사진', { exact: true })).toBeVisible();
+    await expect(page.getByPlaceholder('예) 20061103')).toHaveValue(/2011-?03-?15/);
+  });
+});
