@@ -21,7 +21,8 @@ export default defineConfig({
 
   projects: [
     // 1. 준비 단계: 지원자·관리자 로그인 상태를 파일로 저장 (*.setup.ts)
-    { name: 'setup', testMatch: /.*\.setup\.ts/ },
+    { name: 'data', testMatch: /data\.setup\.ts/ }, // 0. 테스트 계정·입학 일정이 없으면 만들기
+    { name: 'setup', testMatch: /auth\.setup\.ts/, dependencies: ['data'] },
 
     // 2. 데스크톱 테스트: 준비 단계가 끝난 뒤 실행
     {
