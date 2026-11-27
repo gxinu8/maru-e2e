@@ -28,6 +28,15 @@ export default defineConfig({
       name: 'desktop-chromium',
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
+      testIgnore: /mobile\.spec\.ts/, // 모바일 전용 테스트는 제외
+    },
+
+    // 3. 모바일 테스트: 안드로이드 휴대폰(Chromium)으로 모바일 전용 테스트만 실행
+    {
+      name: 'mobile-chromium',
+      use: { ...devices['Pixel 7'] },
+      dependencies: ['setup'],
+      testMatch: /mobile\.spec\.ts/,
     },
   ],
 });
